@@ -1,0 +1,12 @@
+{
+  "name": "livewall-bilibili",
+  "version": "1.0.0",
+  "private": true,
+  "description": "按用户 UID 查询 B 站直播间",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

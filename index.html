@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f161d">
+<title>LiveWall · B站监控室</title>
+<style>
+:root{
+  --bg:#0f161d;--bar:#121c25;--panel:#17232d;--panel2:#1d2c38;--line:#2a3b49;
+  --text:#e8eef3;--muted:#8399a8;--accent:#9cc3cf;--live:#ff4468;--amber:#f5a524;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+a{color:inherit;text-decoration:none}
+[hidden]{display:none!important}
+
+#app{min-height:100%;display:flex;flex-direction:column;background:var(--bg)}
+.top{padding:14px 16px 0;display:flex;align-items:baseline;gap:12px}
+.top h1{font-size:clamp(22px,6vw,30px);letter-spacing:.02em}
+.top span{color:var(--muted);font-size:14px}
+.tools{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:12px 16px 8px}
+.tool{height:56px;border:1px solid var(--line);border-radius:12px;background:var(--bar);font-weight:600;transition:border-color .15s,background .15s}
+.tool:hover{border-color:var(--accent)}
+.tool.on{background:#1f3a46;border-color:var(--accent);color:var(--accent)}
+.note{padding:4px 16px 12px;font-size:13px;color:#b9a77a;border-bottom:1px solid var(--line)}
+
+/* 监控墙 */
+.wallwrap{flex:1;position:relative;overflow:auto;-webkit-overflow-scrolling:touch}
+.stage{position:relative;min-height:60vh;width:100%}
+.stage.dragging iframe{pointer-events:none}
+.empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);padding:24px;pointer-events:none}
+.tile{position:absolute;display:flex;flex-direction:column;background:#000;border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.tile.focus{border-color:var(--accent)}
+.thead{height:32px;flex:none;display:flex;align-items:center;gap:6px;padding:0 4px 0 8px;background:var(--panel);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.thead:active{cursor:grabbing}
+.thead .dot{width:8px;height:8px;border-radius:50%;background:#56697a;flex:none}
+.thead .dot.live{background:var(--live);box-shadow:0 0 0 3px rgba(255,68,104,.25)}
+.thead .dot.loop{background:var(--amber)}
+.thead b{flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thead .ico{flex:none;width:28px;height:26px;border-radius:7px;font-size:14px;line-height:26px;text-align:center;color:var(--muted)}
+.thead .ico:hover{background:var(--panel2);color:var(--text)}
+.tbody{position:relative;flex:1;min-height:0;background:#000}
+.tbody iframe{width:100%;height:100%;border:0;display:block}
+.cover{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#0a1015;color:var(--muted);font-size:13px;text-align:center;padding:8px}
+.cover button{padding:6px 14px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
+.grip{position:absolute;right:0;bottom:0;width:26px;height:26px;cursor:nwse-resize;touch-action:none;z-index:3;
+  background:linear-gradient(135deg,transparent 50%,rgba(156,195,207,.85) 50%,rgba(156,195,207,.85) 58%,transparent 58%,transparent 70%,rgba(156,195,207,.85) 70%,rgba(156,195,207,.85) 78%,transparent 78%)}
+.stage.dragging{user-select:none;-webkit-user-select:none}
+
+/* 底部弹层 */
+.sheet{position:fixed;inset:0;z-index:50;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.55)}
+.panel{width:100%;max-width:640px;max-height:88vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:20px 20px 0 0;padding:18px 18px max(18px,env(safe-area-inset-bottom))}
+.phead{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.phead h2{font-size:20px}
+.x{width:36px;height:36px;border-radius:10px;font-size:22px;color:var(--muted)}
+.x:hover{background:var(--panel2)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:10px}
+.seg button{padding:6px 16px;font-size:14px;color:var(--muted)}
+.seg button.on{background:#1f3a46;color:var(--accent)}
+textarea,.inp{width:100%;background:#0c1319;border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit;font-size:16px;padding:14px;outline:0;resize:none}
+textarea:focus{border-color:var(--accent)}
+textarea::placeholder{color:#4f6372}
+.hint{margin:8px 0 12px;font-size:13px;color:var(--muted)}
+.hint.err{color:#ff8a8a}
+.row{display:flex;gap:10px}
+.btn{height:48px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-weight:600}
+.btn.main{flex:1;background:#9cc3cf;border-color:#9cc3cf;color:#0b1a21}
+.btn.main[disabled]{opacity:.55;cursor:wait}
+.sec{margin:18px 0 8px;font-size:14px;color:var(--muted)}
+.links{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.links a{height:48px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:12px;background:var(--bar)}
+.recent-h{display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px;color:var(--muted);font-size:14px}
+.recent-h button{padding:6px 12px;border:1px solid var(--line);border-radius:10px;font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--bar);font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip:hover{border-color:var(--accent)}
+.li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.li:last-child{border-bottom:0}
+.li b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li button{padding:6px 14px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);font-size:13px}
+.li button.on{background:#9cc3cf;color:#0b1a21;border-color:#9cc3cf}
+.foot{padding:10px 16px max(12px,env(safe-area-inset-bottom));font-size:12px;color:#5d7383;border-top:1px solid var(--line)}
+@media (max-width:420px){.tool{font-size:14px;height:52px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top"><h1>B站监控室</h1><span id="count">0 路</span></header>
+  <nav class="tools">
+    <button class="tool on" id="bAdd" type="button">添加直播</button>
+    <button class="tool" id="bAudio" type="button">调音</button>
+    <button class="tool" id="bLayout" type="button">画面调整</button>
+    <button class="tool" id="bFull" type="button">全屏</button>
+  </nav>
+  <p class="note"><b>注意：</b>所有直播均以游客身份播放，不会增加亲密度。同时观看过多路会很吃流量和性能。</p>
+
+  <div class="wallwrap" id="wall">
+    <div class="stage" id="stage"></div>
+    <div class="empty" id="empty">还没有直播间<br>点上面的“添加直播”，输入主播 UID 就能看</div>
+  </div>
+  <p class="foot">拖动标题栏自由排布 · 拖右下角调整大小 · 数据来自 B 站公开接口，非 B 站官方网站</p>
+</div>
+
+<!-- 添加直播 -->
+<div class="sheet" id="addSheet" hidden>
+  <div class="panel" role="dialog" aria-label="添加直播">
+    <div class="phead"><h2>添加直播</h2><button class="x" type="button" data-close>×</button></div>
+    <div class="seg" id="mode">
+      <button type="button" class="on" data-mode="uid">用户 UID</button>
+      <button type="button" data-mode="room">房间号</button>
+    </div>
+    <textarea id="input" rows="2" placeholder="粘贴 UID、主页链接、直播间链接或分享文案" autocomplete="off"></textarea>
+    <p class="hint" id="hint">支持 UID、space.bilibili.com 主页链接、live.bilibili.com 直播间链接、b23.tv 短链 · 纯数字按上面选的类型处理</p>
+    <div class="row">
+      <button class="btn main" id="doAdd" type="button">添加</button>
+      <button class="btn" id="doClear" type="button">清空</button>
+    </div>
+    <p class="sec">寻找主播</p>
+    <div class="links">
+      <a href="https://live.bilibili.com/" target="_blank" rel="noopener">B 站直播 ↗</a>
+      <a href="https://search.bilibili.com/live" target="_blank" rel="noopener">搜索主播 ↗</a>
+    </div>
+    <div class="recent-h"><span>最近观看</span><button type="button" id="clearRecent">清除全部</button></div>
+    <div class="chips" id="recent"></div>
+  </div>
+</div>
+
+<!-- 调音 -->
+<div class="sheet" id="audioSheet" hidden>
+  <div class="panel" role="dialog" aria-label="调音">
+    <div class="phead"><h2>调音</h2><button class="x" type="button" data-close>×</button></div>
+    <p class="hint" style="margin-top:0">多路同时出声会很吵，这里选“听哪一路”，其余静音。</p>
+    <div id="audioList"></div>
+    <div class="row" style="margin-top:14px"><button class="btn main" id="muteAll" type="button">全部静音</button></div>
+  </div>
+</div>
+
+<!-- 画面调整 -->
+<div class="sheet" id="layoutSheet" hidden>
+  <div class="panel" role="dialog" aria-label="画面调整">
+    <div class="phead"><h2>画面调整</h2><button class="x" type="button" data-close>×</button></div>
+    <p class="hint" style="margin-top:0">一键把所有窗口排成整齐的网格。</p>
+    <div class="row">
+      <button class="btn main" data-cols="1" type="button">1 列</button>
+      <button class="btn main" data-cols="2" type="button">2 列</button>
+      <button class="btn main" data-cols="3" type="button">3 列</button>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn main" id="removeAll" type="button" style="background:var(--panel2);color:var(--text);border-color:var(--line)">移除全部窗口</button></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var MAX_TILES = 9, GAP = 10, HEAD = 32, MIN_W = 170;
+  var TKEY = 'livewall:tiles:v2', RKEY = 'livewall:recent:v2', AKEY = 'livewall:audio:v2';
+  var PLAYER = 'https://www.bilibili.com/blackboard/live/live-activity-player.html?enterTheRoom=0&cid=';
+
+  var $ = function (s) { return document.querySelector(s); };
+  var stage = $('#stage'), wall = $('#wall'), emptyEl = $('#empty'), countEl = $('#count');
+  var tiles = [], els = {}, recent = [], audioFocus = null, zTop = 10, mode = 'uid';
+
+  function jget(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
+  function jset(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function stageW() { return Math.max(240, stage.clientWidth || wall.clientWidth || 360); }
+
+  /* ---------- 存取 ---------- */
+  function saveTiles() { jset(TKEY, tiles.map(function (t) { return { id: t.id, uid: t.uid, roomId: t.roomId, name: t.name, status: t.status, x: t.x, y: t.y, w: t.w, h: t.h, z: t.z, paused: !!t.paused }; })); jset(AKEY, audioFocus); }
+  function pushRecent(t) {
+    recent = recent.filter(function (r) { return r.uid !== t.uid; });
+    recent.unshift({ uid: t.uid, name: t.name });
+    recent = recent.slice(0, 10);
+    jset(RKEY, recent);
+  }
+
+  /* ---------- 布局 ---------- */
+  function tileH(w) { return Math.round(w * 9 / 16) + HEAD; }
+  function colsDefault() { var w = stageW(); return w < 600 ? 1 : w < 1000 ? 2 : 3; }
+  function overlap(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y; }
+  function findSlot() {
+    var cols = colsDefault(), W = stageW();
+    var w = Math.floor((W - GAP * (cols + 1)) / cols), h = tileH(w);
+    for (var i = 0; i < 200; i++) {
+      var r = { x: GAP + (i % cols) * (w + GAP), y: GAP + Math.floor(i / cols) * (h + GAP), w: w, h: h };
+      if (!tiles.some(function (t) { return overlap(r, t); })) return r;
+    }
+    return { x: GAP, y: GAP, w: w, h: h };
+  }
+  function arrange(cols) {
+    var W = stageW(), w = Math.floor((W - GAP * (cols + 1)) / cols), h = tileH(w);
+    tiles.forEach(function (t, i) { t.x = GAP + (i % cols) * (w + GAP); t.y = GAP + Math.floor(i / cols) * (h + GAP); t.w = w; t.h = h; applyGeom(t); });
+    fitStage(); saveTiles();
+  }
+  function applyGeom(t) {
+    var el = els[t.id]; if (!el) return;
+    el.style.left = t.x + 'px'; el.style.top = t.y + 'px'; el.style.width = t.w + 'px'; el.style.height = t.h + 'px'; el.style.zIndex = t.z;
+  }
+  function fitStage() {
+    var b = 0; tiles.forEach(function (t) { b = Math.max(b, t.y + t.h); });
+    stage.style.height = Math.max(b + GAP, wall.clientHeight || 0) + 'px';
+  }
+  function clampTile(t) {
+    var W = stageW();
+    t.w = Math.min(Math.max(MIN_W, t.w), Math.max(MIN_W, W - GAP));
+    t.h = Math.max(Math.round(MIN_W * 9 / 16) + HEAD, t.h);
+    t.x = Math.min(Math.max(0, t.x), Math.max(0, W - t.w));
+    t.y = Math.max(0, t.y);
+  }
+
+  /* ---------- 窗口 ---------- */
+  function playerSrc(t) {
+    if (t.paused) return 'about:blank';
+    return PLAYER + encodeURIComponent(t.roomId) + (audioFocus === t.id ? '' : '&muted=1');
+  }
+  function statusDot(t) { return t.status === 1 ? 'live' : t.status === 2 ? 'loop' : ''; }
+  function statusText(t) { return t.status === 1 ? '直播中' : t.status === 2 ? '轮播中' : '未开播'; }
+
+  function buildTile(t) {
+    var el = document.createElement('div');
+    el.className = 'tile'; el.dataset.id = t.id;
+    el.innerHTML =
+      '<div class="thead"><i class="dot"></i><b></b>' +
+      '<button class="ico" type="button" data-act="pause" title="暂停/继续">⏸</button>' +
+      '<button class="ico" type="button" data-act="open" title="在 B 站打开">↗</button>' +
+      '<button class="ico" type="button" data-act="close" title="移除">✕</button></div>' +
+      '<div class="tbody"><iframe allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>' +
+      '<div class="cover" hidden></div></div><div class="grip"></div>';
+    stage.appendChild(el); els[t.id] = el;
+    refreshTile(t, true);
+    applyGeom(t);
+    return el;
+  }
+  function refreshTile(t, forceSrc) {
+    var el = els[t.id]; if (!el) return;
+    el.classList.toggle('focus', audioFocus === t.id);
+    el.querySelector('.thead b').textContent = (t.name || ('UID ' + t.uid)) + ' · ' + statusText(t);
+    el.querySelector('.dot').className = 'dot ' + statusDot(t);
+    el.querySelector('[data-act=pause]').textContent = t.paused ? '▶' : '⏸';
+    var cover = el.querySelector('.cover');
+    cover.hidden = !t.paused;
+    if (t.paused) cover.innerHTML = '<span>已暂停（已断开，不耗流量）</span><button type="button" data-act="pause">继续播放</button>';
+    var f = el.querySelector('iframe'), src = playerSrc(t);
+    if (forceSrc || f.getAttribute('data-src') !== src) { f.setAttribute('data-src', src); f.src = src; }
+  }
+  function render() {
+    countEl.textContent = tiles.length + ' 路';
+    emptyEl.hidden = tiles.length > 0;
+    fitStage();
+  }
+
+  /* ---------- 交互：拖动 / 缩放 / 点击 ---------- */
+  function drag(e, t, kind, target) {
+    e.preventDefault();
+    var el = els[t.id], sx = e.clientX, sy = e.clientY, ox = t.x, oy = t.y, ow = t.w, oh = t.h;
+    t.z = ++zTop; el.style.zIndex = t.z;
+    stage.classList.add('dragging');
+    try { target.setPointerCapture(e.pointerId); } catch (x) {}
+    function move(ev) {
+      var dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (kind === 'move') { t.x = ox + dx; t.y = oy + dy; }
+      else { t.w = ow + dx; t.h = Math.max(oh + dy, 0); var h2 = tileH(t.w); if (!ev.shiftKey) t.h = h2; }
+      clampTile(t); applyGeom(t); fitStage();
+    }
+    function up() {
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+      stage.classList.remove('dragging'); saveTiles();
+    }
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
+  }
+  stage.addEventListener('pointerdown', function (e) {
+    var el = e.target.closest('.tile'); if (!el) return;
+    var t = tiles.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!t) return;
+    if (e.target.closest('button')) return;
+    if (e.target.closest('.grip')) return drag(e, t, 'resize', el.querySelector('.grip'));
+    if (e.target.closest('.thead')) return drag(e, t, 'move', el.querySelector('.thead'));
+    t.z = ++zTop; el.style.zIndex = t.z;
+  });
+  stage.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]'); if (!b) return;
+    var el = b.closest('.tile'), t = tiles.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!t) return;
+    var act = b.dataset.act;
+    if (act === 'close') removeTile(t.id);
+    else if (act === 'open') window.open('https://live.bilibili.com/' + t.roomId, '_blank', 'noopener');
+    else if (act === 'pause') { t.paused = !t.paused; refreshTile(t); saveTiles(); }
+  });
+
+  function removeTile(id) {
+    tiles = tiles.filter(function (t) { return t.id !== id; });
+    if (els[id]) { els[id].remove(); delete els[id]; }
+    if (audioFocus === id) audioFocus = tiles.length ? tiles[0].id : null;
+    tiles.forEach(function (t) { refreshTile(t); });
+    render(); saveTiles();
+  }
+
+  /* ---------- 添加 ---------- */
+  var inputEl = $('#input'), hintEl = $('#hint'), addBtn = $('#doAdd');
+  function setHint(text, err) { hintEl.textContent = text; hintEl.className = 'hint' + (err ? ' err' : ''); }
+
+  function parseInput(raw) {
+    var s = String(raw || '');
+    var m = s.match(/live\.bilibili\.com\/(?:h5\/|blanc\/)?(\d{1,12})/i); if (m) return { kind: 'room', v: m[1] };
+    m = s.match(/space\.bilibili\.com\/(\d{1,12})/i); if (m) return { kind: 'uid', v: m[1] };
+    m = s.match(/https?:\/\/b23\.tv\/[A-Za-z0-9]+/i); if (m) return { kind: 'short', v: m[0] };
+    m = s.match(/\d{1,12}/); if (m) return { kind: mode, v: m[0] };
+    return null;
+  }
+  function getJSON(url) {
+    return fetch(url).then(function (r) { return r.json(); }).catch(function () { return { ok: false, error: '网络错误，请稍后重试' }; });
+  }
+  function resolveToRoom(p) {
+    if (p.kind === 'short') {
+      return getJSON('/api/resolve?url=' + encodeURIComponent(p.v)).then(function (r) {
+        if (!r.ok) return r;
+        var q = parseInput(r.url);
+        if (!q || q.kind === 'short') return { ok: false, error: '这个短链不是直播间或主页链接' };
+        return resolveToRoom(q);
+      });
+    }
+    return getJSON('/api/room?' + (p.kind === 'room' ? 'room=' : 'uid=') + encodeURIComponent(p.v));
+  }
+
+  function addTile(d) {
+    if (!d.hasRoom) return '这位用户还没有开通直播间';
+    if (tiles.some(function (t) { return t.uid === String(d.uid); })) return '已经在墙上了';
+    if (tiles.length >= MAX_TILES) return '最多同时 ' + MAX_TILES + ' 路，先移除一些再加';
+    var g = findSlot();
+    var t = { id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), uid: String(d.uid), roomId: d.roomId, name: d.name, status: d.liveStatus,
+      x: g.x, y: g.y, w: g.w, h: g.h, z: ++zTop, paused: false };
+    tiles.push(t);
+    if (!audioFocus) audioFocus = t.id;
+    buildTile(t);
+    tiles.forEach(function (x) { refreshTile(x); });
+    pushRecent(t); render(); saveTiles(); renderRecent();
+    return '';
+  }
+
+  function doAdd(text) {
+    var p = parseInput(text);
+    if (!p) return setHint('没认出 UID，请输入数字，或粘贴主页 / 直播间链接。', true);
+    addBtn.disabled = true; setHint('查询中…');
+    resolveToRoom(p).then(function (r) {
+      addBtn.disabled = false;
+      if (!r.ok) return setHint(r.error || '查询失败', true);
+      var err = addTile(r.data);
+      if (err) return setHint(err, true);
+      inputEl.value = ''; setHint('已添加：' + (r.data.name || r.data.uid)); closeSheets();
+      setTimeout(function () { wall.scrollTo({ top: wall.scrollHeight, behavior: 'smooth' }); }, 50);
+    });
+  }
+  addBtn.addEventListener('click', function () { doAdd(inputEl.value); });
+  inputEl.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doAdd(inputEl.value); } });
+  $('#doClear').addEventListener('click', function () { inputEl.value = ''; setHint('支持 UID、space.bilibili.com 主页链接、live.bilibili.com 直播间链接、b23.tv 短链 · 纯数字按上面选的类型处理'); inputEl.focus(); });
+  $('#mode').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mode]'); if (!b) return;
+    mode = b.dataset.mode;
+    [].forEach.call($('#mode').children, function (x) { x.classList.toggle('on', x === b); });
+  });
+
+  function renderRecent() {
+    $('#recent').innerHTML = recent.map(function (r) { return '<button class="chip" type="button" data-uid="' + esc(r.uid) + '">' + esc(r.name || r.uid) + ' · ' + esc(r.uid) + '</button>'; }).join('') || '<span class="hint" style="margin:0">暂无</span>';
+  }
+  $('#recent').addEventListener('click', function (e) { var c = e.target.closest('[data-uid]'); if (c) { mode = 'uid'; doAdd(c.dataset.uid); } });
+  $('#clearRecent').addEventListener('click', function () { recent = []; jset(RKEY, recent); renderRecent(); });
+
+  /* ---------- 弹层 / 工具栏 ---------- */
+  function closeSheets() { ['#addSheet', '#audioSheet', '#layoutSheet'].forEach(function (s) { $(s).hidden = true; }); }
+  document.addEventListener('click', function (e) {
+    if (e.target.classList.contains('sheet') || e.target.closest('[data-close]')) closeSheets();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheets(); });
+  $('#bAdd').addEventListener('click', function () { closeSheets(); $('#addSheet').hidden = false; renderRecent(); setTimeout(function () { inputEl.focus(); }, 50); });
+
+  function renderAudio() {
+    $('#audioList').innerHTML = tiles.length ? tiles.map(function (t) {
+      return '<div class="li"><b>' + esc(t.name || t.uid) + ' · ' + statusText(t) + '</b><button type="button" data-aid="' + t.id + '" class="' + (audioFocus === t.id ? 'on' : '') + '">' + (audioFocus === t.id ? '正在听' : '听这路') + '</button></div>';
+    }).join('') : '<p class="hint">还没有窗口。</p>';
+  }
+  $('#bAudio').addEventListener('click', function () { closeSheets(); renderAudio(); $('#audioSheet').hidden = false; });
+  $('#audioList').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-aid]'); if (!b) return;
+    audioFocus = b.dataset.aid; tiles.forEach(function (t) { refreshTile(t); }); saveTiles(); renderAudio();
+  });
+  $('#muteAll').addEventListener('click', function () { audioFocus = null; tiles.forEach(function (t) { refreshTile(t); }); saveTiles(); renderAudio(); });
+
+  $('#bLayout').addEventListener('click', function () { closeSheets(); $('#layoutSheet').hidden = false; });
+  $('#layoutSheet').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-cols]'); if (b) { arrange(+b.dataset.cols); closeSheets(); }
+  });
+  $('#removeAll').addEventListener('click', function () {
+    tiles.slice().forEach(function (t) { removeTile(t.id); }); closeSheets();
+  });
+
+  var fullOn = false;
+  $('#bFull').addEventListener('click', function () {
+    var req = wall.requestFullscreen || wall.webkitRequestFullscreen;
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    if (req) { req.call(wall); wall.style.background = '#0f161d'; }
+    else { // iOS Safari 等不支持：用铺满页面代替
+      fullOn = !fullOn;
+      document.querySelector('.top').hidden = fullOn; document.querySelector('.tools').hidden = fullOn; document.querySelector('.note').hidden = fullOn;
+    }
+  });
+  document.addEventListener('fullscreenchange', function () { $('#bFull').classList.toggle('on', !!document.fullscreenElement); setTimeout(fitStage, 100); });
+
+  /* ---------- 状态刷新（不重载播放器） ---------- */
+  setInterval(function () {
+    if (document.hidden) return;
+    tiles.forEach(function (t) {
+      getJSON('/api/room?uid=' + encodeURIComponent(t.uid)).then(function (r) {
+        if (!r.ok || !els[t.id]) return;
+        t.name = r.data.name || t.name; t.status = r.data.liveStatus;
+        if (r.data.roomId && r.data.roomId !== t.roomId) { t.roomId = r.data.roomId; refreshTile(t); } else refreshTile(t);
+        saveTiles();
+      });
+    });
+  }, 60000);
+
+  window.addEventListener('resize', function () { tiles.forEach(function (t) { clampTile(t); applyGeom(t); }); fitStage(); });
+
+  /* ---------- 初始化 ---------- */
+  recent = jget(RKEY, []);
+  audioFocus = jget(AKEY, null);
+  jget(TKEY, []).slice(0, MAX_TILES).forEach(function (s) {
+    if (!s || !s.uid || !s.roomId) return;
+    var t = { id: s.id || ('t' + Math.random().toString(36).slice(2, 7)), uid: String(s.uid), roomId: s.roomId, name: s.name || '', status: s.status || 0,
+      x: +s.x || GAP, y: +s.y || GAP, w: +s.w || 300, h: +s.h || 200, z: +s.z || 10, paused: !!s.paused };
+    zTop = Math.max(zTop, t.z); clampTile(t); tiles.push(t);
+  });
+  if (!tiles.some(function (t) { return t.id === audioFocus; })) audioFocus = tiles.length ? tiles[0].id : null;
+  tiles.forEach(buildTile);
+  render();
+
+  // 直达链接：?uid=1,2,3 或 ?room=123
+  var qs = new URLSearchParams(location.search), q = (qs.get('uid') || '').match(/\d{1,12}/g) || [];
+  var rq = (qs.get('room') || '').match(/\d{1,12}/g) || [];
+  q.slice(0, MAX_TILES).forEach(function (u) { resolveToRoom({ kind: 'uid', v: u }).then(function (r) { if (r.ok) addTile(r.data); }); });
+  rq.slice(0, MAX_TILES).forEach(function (u) { resolveToRoom({ kind: 'room', v: u }).then(function (r) { if (r.ok) addTile(r.data); }); });
+  if (!tiles.length && !q.length && !rq.length) setTimeout(function () { $('#bAdd').click(); }, 300);
+})();
+</script>
+</body>
+</html>
